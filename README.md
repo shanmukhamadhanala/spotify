@@ -13,12 +13,14 @@ This repository contains the Spotify backend currently under development.
 - API route skeletons for eight modules
 - Mongoose Phase 1 database models
 - Database seed script and seed data
+- Phase 2 JWT authentication
+- Access-token authentication middleware
+- Refresh-token rotation and logout
+- Auth request validation and login/register rate limits
 
 ### Not Implemented Yet
 
-- Controller and service business logic
-- Authentication and refresh-token logic
-- Password hashing in the authentication service
+- Controller and service business logic for non-auth modules
 - Database model/service integration beyond the seed script
 - Frontend
 - Automated tests
@@ -56,10 +58,16 @@ spotify/
         │   ├── Track.js
         │   ├── Playlist.js
         │   └── Library.js
+        ├── utils/
+        │   └── AppError.js
         ├── routes/
         │   └── index.js
         └── modules/
             ├── auth/
+            │   ├── auth.routes.js
+            │   ├── auth.controller.js
+            │   ├── auth.service.js
+            │   └── tokens.js
             ├── users/
             ├── tracks/
             ├── albums/
@@ -84,7 +92,34 @@ The following Mongoose models are implemented:
 
 Models use Mongoose timestamps and declared indexes for the intended text, relation, ownership, and popularity queries.
 
-The password and refresh-token fields use `select: false`. Passwords are not hashed by Mongoose hooks; the seed script hashes seed passwords with `bcryptjs`, and authentication hashing is planned for the future auth service.
+The password and refresh-token fields use `select: false`. Passwords are not hashed by Mongoose hooks. The seed script hashes seed passwords with `bcryptjs`, and authentication registration hashes passwords in the auth service.
+
+## Authentication
+
+The auth module implements:
+
+- Registration with name, email, and password
+- Login for active users
+- Access and refresh JWT issuance
+- SHA-256 hashing of refresh tokens before storage
+- Refresh-token verification and rotation
+- Logout that clears the stored refresh-token hash
+- Protected `/auth/me`
+- Register and login rate limits of 10 requests per 15 minutes per IP
+
+Registered users are always assigned the `user` role; a client-supplied role is ignored.
+
+| Method | Path | Access |
+|---|---|---|
+| `POST` | `/api/auth/register` | Public |
+| `POST` | `/api/auth/login` | Public |
+| `POST` | `/api/auth/refresh` | Public |
+| `POST` | `/api/auth/logout` | Bearer access token |
+| `GET` | `/api/auth/me` | Bearer access token |
+
+Auth success responses use `{ success: true, data: ... }`. Auth errors use the standard `{ success: false, error: ... }` response format.
+
+Refresh tokens are issued in auth responses and rotation responses; a stored refresh-token hash is never returned. Password and refresh-token fields are excluded from returned user objects.
 
 ## API Route Skeleton
 
@@ -97,6 +132,7 @@ POST /api/auth/register
 POST /api/auth/login
 POST /api/auth/refresh
 POST /api/auth/logout
+GET  /api/auth/me
 ```
 
 ### Users
@@ -174,7 +210,7 @@ The backend currently includes:
 - 404 handling
 - Helmet, CORS, request parsing, and API rate limiting
 
-Module controllers and services remain skeletons.
+Non-auth module controllers and services remain skeletons. The auth controllers are thin async handlers that delegate business logic to `AuthService`.
 
 ## Setup
 
@@ -191,7 +227,9 @@ Module controllers and services remain skeletons.
    CLIENT_ORIGIN=http://localhost:5173
    MONGODB_URI=mongodb://127.0.0.1:27017/spotify
    JWT_ACCESS_SECRET=replace-with-a-long-random-access-secret
+   JWT_ACCESS_EXPIRES=15m
    JWT_REFRESH_SECRET=replace-with-a-long-random-refresh-secret
+   JWT_REFRESH_EXPIRES=7d
    ```
 
    Generate one JWT secret:
@@ -201,6 +239,7 @@ Module controllers and services remain skeletons.
    ```
 
    Run it twice and use separate values for the access and refresh secrets.
+   Access and refresh secrets must be different or startup fails.
 
 3. Install dependencies and start MongoDB:
 
@@ -271,3 +310,21 @@ Additional database checks reported:
 - No duplicate-index or Mongoose warnings were reported
 
 `User.findOne()` excludes `password` by default, while `User.findOne().select('+password')` includes it.
+
+## Authentication Verification
+
+Phase 2 was verified against MongoDB and the running Express server:
+
+- Register: `201`
+- Duplicate register: `409`
+- Login with `admin@spotify.test` / `Password123!`: `200`
+- Wrong password: `401`
+- `GET /api/auth/me` without a token: `401`
+- `GET /api/auth/me` with a valid token: `200`
+- Refresh: `200`
+- Reuse of an old refresh token after rotation: `401`
+- Logout: `200`
+- Refresh after logout: `401`
+- Registering with a client-supplied `admin` role creates a `user`
+
+Refresh token JWTs include a unique JWT ID so refresh rotation produces distinct tokens even within the same second.
