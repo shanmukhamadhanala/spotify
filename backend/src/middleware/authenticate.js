@@ -1,27 +1,40 @@
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
+import { User } from "../models/User.js";
+import { AppError } from "../utils/AppError.js";
 
-export const authenticate = (req, _res, next) => {
+export const authenticate = async (req, _res, next) => {
   const authHeader = req.headers.authorization;
 
-  if (!authHeader?.startsWith("Bearer ")) {
-    return next({
-      statusCode: 401,
-      code: "AUTH_TOKEN_MISSING",
-      message: "Authentication token is required",
-    });
+  if (!authHeader || !/^Bearer\s+\S+$/.test(authHeader)) {
+    return next(
+      new AppError(401, "AUTH_TOKEN_MISSING", "Authentication token is required"),
+    );
   }
 
-  const token = authHeader.slice(7);
+  const token = authHeader.slice(authHeader.indexOf(" ") + 1);
+
+  let payload;
+  try {
+    payload = jwt.verify(token, env.JWT_ACCESS_SECRET);
+  } catch {
+    return next(
+      new AppError(401, "AUTH_TOKEN_INVALID", "Authentication token is invalid or expired"),
+    );
+  }
 
   try {
-    req.user = jwt.verify(token, env.JWT_ACCESS_SECRET);
+    const user = await User.findById(payload.sub);
+
+    if (!user || user.isActive === false) {
+      return next(
+        new AppError(401, "AUTH_TOKEN_INVALID", "Authentication token is invalid or expired"),
+      );
+    }
+
+    req.user = user;
     return next();
-  } catch {
-    return next({
-      statusCode: 401,
-      code: "AUTH_TOKEN_INVALID",
-      message: "Authentication token is invalid or expired",
-    });
+  } catch (error) {
+    return next(error);
   }
 };
