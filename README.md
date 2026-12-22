@@ -2,30 +2,32 @@
 
 This repository contains the Spotify backend currently under development.
 
-## Development Status
+## Development status
 
 ### Completed
 
 - Express application and server entry point
 - MongoDB connection configuration
-- Environment configuration loaded from the repository root `.env`
-- Backend middleware skeleton
-- API route skeletons for eight modules
-- Mongoose Phase 1 database models
-- Database seed script and seed data
+- Mongoose Phase 1 database models and seed script
 - Phase 2 JWT authentication
 - Access-token authentication middleware
 - Refresh-token rotation and logout
-- Auth request validation and login/register rate limits
+- Auth validation and login/register rate limits
+- Phase 3 users module
+- Profile and password updates
+- Soft account deletion
+- Public user profiles and public playlists
+- Avatar multipart upload middleware
+- Cloudinary avatar upload configuration helpers
+- Environment-variable startup guidance
 
-### Not Implemented Yet
+### Not implemented yet
 
-- Controller and service business logic for non-auth modules
-- Database model/service integration beyond the seed script
+- Controller and service business logic for non-user modules
 - Frontend
 - Automated tests
 
-## Repository Structure
+## Repository structure
 
 ```text
 spotify/
@@ -33,6 +35,7 @@ spotify/
 ├── .gitignore
 ├── README.md
 └── backend/
+    ├── .env
     ├── package.json
     ├── package-lock.json
     ├── scripts/
@@ -42,13 +45,15 @@ spotify/
         ├── server.js
         ├── config/
         │   ├── db.js
-        │   └── env.js
+        │   ├── env.js
+        │   └── cloudinary.js
         ├── middleware/
         │   ├── asyncHandler.js
         │   ├── authenticate.js
         │   ├── authorize.js
         │   ├── errorHandler.js
         │   ├── notFound.js
+        │   ├── upload.js
         │   └── validate.js
         ├── models/
         │   ├── index.js
@@ -77,22 +82,24 @@ spotify/
             └── admin/
 ```
 
-## Database Models
+`backend/.env` is ignored by Git. It is the normal local environment file used when running from `backend/`.
 
-The following Mongoose models are implemented:
+## Database models
+
+Implemented Mongoose models:
 
 | Model | Purpose |
 |---|---|
-| `User` | Accounts, roles, profile, active state, and artist-profile relation |
+| `User` | Accounts, roles, profile, active state, avatar, and artist-profile relation |
 | `Artist` | Artist metadata, genres, followers, verification, and user relation |
 | `Album` | Album metadata and related artist/tracks |
 | `Track` | Track metadata, audio, artist/album relations, and play count |
 | `Playlist` | User-owned playlist and ordered track entries |
 | `Library` | Per-user liked tracks, saved albums, followed artists, and history |
 
-Models use Mongoose timestamps and declared indexes for the intended text, relation, ownership, and popularity queries.
+The `User` model includes `avatarPublicId` with `select: false`. Password and refresh-token fields are also excluded from normal queries.
 
-The password and refresh-token fields use `select: false`. Passwords are not hashed by Mongoose hooks. The seed script hashes seed passwords with `bcryptjs`, and authentication registration hashes passwords in the auth service.
+Models use Mongoose timestamps and declared indexes for text, relation, ownership, and popularity queries. Passwords are not hashed by Mongoose hooks. Seed passwords are hashed with `bcryptjs`, and auth registration hashes passwords in the auth service.
 
 ## Authentication
 
@@ -104,7 +111,7 @@ The auth module implements:
 - SHA-256 hashing of refresh tokens before storage
 - Refresh-token verification and rotation
 - Logout that clears the stored refresh-token hash
-- Protected `/auth/me`
+- Protected `/api/auth/me`
 - Register and login rate limits of 10 requests per 15 minutes per IP
 
 Registered users are always assigned the `user` role; a client-supplied role is ignored.
@@ -117,11 +124,41 @@ Registered users are always assigned the `user` role; a client-supplied role is 
 | `POST` | `/api/auth/logout` | Bearer access token |
 | `GET` | `/api/auth/me` | Bearer access token |
 
-Auth success responses use `{ success: true, data: ... }`. Auth errors use the standard `{ success: false, error: ... }` response format.
+Auth success responses use `{ success: true, data: ... }`. Auth errors use `{ success: false, error: ... }`.
 
-Refresh tokens are issued in auth responses and rotation responses; a stored refresh-token hash is never returned. Password and refresh-token fields are excluded from returned user objects.
+## Users
 
-## API Route Skeleton
+Authenticated routes:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/users/me` | Current user profile |
+| `PATCH` | `/api/users/me` | Update only the user's name |
+| `PATCH` | `/api/users/me/password` | Change password |
+| `PUT` | `/api/users/me/avatar` | Upload avatar (`multipart/form-data`, field `avatar`) |
+| `DELETE` | `/api/users/me/avatar` | Remove avatar |
+| `DELETE` | `/api/users/me` | Soft-delete account |
+
+Public route:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/users/:id` | Public profile and public playlists |
+
+The users module:
+
+- Ignores protected or out-of-scope fields in profile updates
+- Clears refresh-token state after password change
+- Soft-deletes accounts by setting `isActive=false`
+- Rejects inactive/deleted users through auth middleware
+- Excludes password, refreshToken, and avatarPublicId from user responses
+- Uses memory storage and a 2 MB limit for avatar uploads
+- Allows only JPEG, PNG, and WebP avatars
+- Returns `503` with `IMAGE_UPLOAD_NOT_CONFIGURED` when Cloudinary configuration is unavailable
+
+Password change and account deletion are limited to 5 requests per 15 minutes per IP.
+
+## API route skeleton
 
 All routes are mounted under `/api`.
 
@@ -138,9 +175,13 @@ GET  /api/auth/me
 ### Users
 
 ```text
-GET   /api/users/me
-PATCH /api/users/me
-GET   /api/users/:userId
+GET    /api/users/me
+PATCH  /api/users/me
+PATCH  /api/users/me/password
+PUT    /api/users/me/avatar
+DELETE /api/users/me/avatar
+DELETE /api/users/me
+GET    /api/users/:id
 ```
 
 ### Tracks
@@ -200,27 +241,25 @@ PATCH /api/admin/users/:userId/roles
 
 ## Middleware
 
-The backend currently includes:
-
 - JWT Bearer authentication
 - Role authorization
-- Request validation support
+- Request validation
 - Async error forwarding
 - Consistent JSON error handling
 - 404 handling
+- Multipart avatar upload handling
 - Helmet, CORS, request parsing, and API rate limiting
-
-Non-auth module controllers and services remain skeletons. The auth controllers are thin async handlers that delegate business logic to `AuthService`.
 
 ## Setup
 
-1. From the repository root, copy `.env.example` to `.env`:
+1. Create a local backend environment file:
 
    ```powershell
-   Copy-Item .env.example .env
+   cd backend
+   Copy-Item ../.env.example .env
    ```
 
-2. Set valid environment values:
+2. Edit `backend/.env` and configure MongoDB and JWT variables:
 
    ```text
    PORT=5000
@@ -228,20 +267,24 @@ Non-auth module controllers and services remain skeletons. The auth controllers 
    MONGODB_URI=mongodb://127.0.0.1:27017/spotify
    JWT_ACCESS_SECRET=replace-with-a-long-random-access-secret
    JWT_ACCESS_EXPIRES=15m
-   JWT_REFRESH_SECRET=replace-with-a-long-random-refresh-secret
+   JWT_REFRESH_SECRET=replace-with-a-different-long-random-refresh-secret
    JWT_REFRESH_EXPIRES=7d
+   CLOUDINARY_CLOUD_NAME=
+   CLOUDINARY_API_KEY=
+   CLOUDINARY_API_SECRET=
    ```
 
-   Generate one JWT secret:
+   Access and refresh secrets must be different or startup fails.
+
+   Generate a local JWT secret:
 
    ```powershell
    python -c "import secrets; print(secrets.token_hex(64))"
    ```
 
-   Run it twice and use separate values for the access and refresh secrets.
-   Access and refresh secrets must be different or startup fails.
+   Run it twice and use separate values.
 
-3. Install dependencies and start MongoDB:
+3. Install dependencies:
 
    ```powershell
    cd backend
@@ -262,9 +305,20 @@ Non-auth module controllers and services remain skeletons. The auth controllers 
    npm run dev
    ```
 
-The backend loads `.env` from the repository root.
+The environment loader checks `backend/.env` first and can also load a repository-root `.env`.
 
-## Seed Data
+## Running and port conflicts
+
+Run only one watch server for the backend. If port 5000 is already occupied:
+
+- Stop the existing Spotify backend watch process or terminal.
+- Do not start a second backend with the same port.
+- To use another port, set `PORT` in `backend/.env`, for example `PORT=5001`, and restart.
+- Only stop a Node process if you have confirmed it belongs to this project's stale backend; on Windows, `Get-NetTCPConnection -LocalPort 5000 -State Listen` identifies the owning PID.
+
+An `EADDRINUSE` error means another process is already listening on the configured port.
+
+## Seed data
 
 The seed script resets and recreates:
 
@@ -277,9 +331,9 @@ The seed script resets and recreates:
 - 2 playlists
 - A library document for every user
 
-Test accounts use `Password123!` as the password.
+Test password: `Password123!`
 
-Current seeded accounts include:
+Seeded accounts include:
 
 ```text
 admin@spotify.test
@@ -288,9 +342,11 @@ jamie@spotify.test
 artist@spotify.test
 ```
 
-## Database Validation
+## Verification
 
-The Phase 1 database implementation was validated by running the seed twice. Each run produced:
+### Database
+
+Two seed runs produced:
 
 ```text
 users: 4
@@ -301,30 +357,35 @@ playlists: 2
 libraries: 4
 ```
 
-Additional database checks reported:
+Database checks found no missing track artist/album references and no empty album tracks arrays.
 
-- No track with a missing or invalid artist reference
-- No track with a missing or invalid album reference
-- No album with an empty tracks array
-- `artist@spotify.test` has `artistProfile` set
-- No duplicate-index or Mongoose warnings were reported
-
-`User.findOne()` excludes `password` by default, while `User.findOne().select('+password')` includes it.
-
-## Authentication Verification
-
-Phase 2 was verified against MongoDB and the running Express server:
+### Authentication
 
 - Register: `201`
 - Duplicate register: `409`
-- Login with `admin@spotify.test` / `Password123!`: `200`
+- Seed admin login: `200`
 - Wrong password: `401`
-- `GET /api/auth/me` without a token: `401`
-- `GET /api/auth/me` with a valid token: `200`
-- Refresh: `200`
-- Reuse of an old refresh token after rotation: `401`
-- Logout: `200`
-- Refresh after logout: `401`
-- Registering with a client-supplied `admin` role creates a `user`
+- `/api/auth/me` without token: `401`
+- `/api/auth/me` with token: `200`
+- Refresh rotation and old-token rejection: passed
+- Logout and post-logout refresh: passed
 
-Refresh token JWTs include a unique JWT ID so refresh rotation produces distinct tokens even within the same second.
+### Users
+
+- Profile read and name-only update: passed
+- Protected fields sent during profile update were ignored
+- Wrong current password: `401`
+- Successful password change: `200`
+- Old refresh token after password change: `401`
+- Login with the new password: `200`
+- Public profile and public playlists: `200`
+- Invalid public ID: `404`
+- Missing public ID: `404`
+- Wrong soft-delete password: `401`
+- Correct soft-delete password: `200`
+- Login and access with deleted account: `401`
+- Invalid avatar type: `400`
+- Avatar over 2 MB: `400`
+- Avatar upload with missing Cloudinary credentials: `503 IMAGE_UPLOAD_NOT_CONFIGURED`
+
+Cloudinary avatar success was not verified when credentials were unavailable.
