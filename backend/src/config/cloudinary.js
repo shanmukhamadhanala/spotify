@@ -1,0 +1,43 @@
+import cloudinaryPackage from "cloudinary";
+import { env } from "./env.js";
+
+const cloudinary = cloudinaryPackage.v2;
+
+cloudinary.config({
+  cloud_name: env.CLOUDINARY_CLOUD_NAME,
+  api_key: env.CLOUDINARY_API_KEY,
+  api_secret: env.CLOUDINARY_API_SECRET,
+  secure: true,
+});
+
+export const isCloudinaryConfigured = () =>
+  [env.CLOUDINARY_CLOUD_NAME, env.CLOUDINARY_API_KEY, env.CLOUDINARY_API_SECRET].every(
+    (value) =>
+      Boolean(value) &&
+      typeof value === "string" &&
+      !value.toLowerCase().startsWith("replace-with"),
+  );
+
+export const uploadAvatarBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "spotify/avatars",
+        transformation: [{ width: 400, height: 400, crop: "fill" }],
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
+export const deleteCloudinaryAsset = (publicId) =>
+  cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+
+export { cloudinary };

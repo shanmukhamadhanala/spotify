@@ -37,6 +37,12 @@ const userSchema = new Schema(
       trim: true,
       maxlength: [2048, "Avatar URL cannot exceed 2048 characters"],
     },
+    avatarPublicId: {
+      type: String,
+      trim: true,
+      maxlength: [255, "Avatar public ID cannot exceed 255 characters"],
+      select: false,
+    },
     refreshToken: {
       type: String,
       trim: true,

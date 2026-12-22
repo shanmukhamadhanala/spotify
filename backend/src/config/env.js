@@ -15,7 +15,9 @@ const requiredVariables = [
 
 for (const variable of requiredVariables) {
   if (!process.env[variable]) {
-    throw new Error(`Missing required environment variable: ${variable}`);
+    throw new Error(
+      `Missing required environment variable: ${variable}. Copy backend/.env.example to backend/.env and configure ${variable}.`,
+    );
   }
 }
 
@@ -32,4 +34,7 @@ export const env = {
   JWT_ACCESS_EXPIRES: process.env.JWT_ACCESS_EXPIRES ?? "15m",
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET,
   JWT_REFRESH_EXPIRES: process.env.JWT_REFRESH_EXPIRES ?? "7d",
+  CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
+  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
+  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
 };
