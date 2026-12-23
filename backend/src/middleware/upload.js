@@ -3,38 +3,37 @@ import { AppError } from "../utils/AppError.js";
 
 const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024 },
-  fileFilter: (_req, file, callback) => {
-    if (!allowedTypes.has(file.mimetype)) {
-      callback(
-        new AppError(
-          400,
-          "INVALID_AVATAR_TYPE",
-          "Avatar must be a JPEG, PNG, or WebP image",
-        ),
-      );
-      return;
-    }
-    callback(null, true);
-  },
-});
+export const uploadImage = (fieldName) => {
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 2 * 1024 * 1024 },
+    fileFilter: (_req, file, callback) => {
+      if (!allowedTypes.has(file.mimetype)) {
+        callback(
+          new AppError(
+            400,
+            `INVALID_${fieldName.toUpperCase()}_TYPE`,
+            `${fieldName === "avatar" ? "Avatar" : "Image"} must be a JPEG, PNG, or WebP image`,
+          ),
+        );
+        return;
+      }
+      callback(null, true);
+    },
+  }).single(fieldName);
 
-const avatarUpload = upload.single("avatar");
-
-export const uploadAvatar = (req, res, next) => {
-  avatarUpload(req, res, (error) => {
+  return (req, res, next) => {
+    upload(req, res, (error) => {
     if (error instanceof AppError) {
       next(error);
       return;
     }
     if (error?.code === "LIMIT_FILE_SIZE") {
-      next(new AppError(400, "AVATAR_TOO_LARGE", "Avatar must be 2 MB or less"));
+      next(new AppError(400, `${fieldName.toUpperCase()}_TOO_LARGE`, `${fieldName === "avatar" ? "Avatar" : "Image"} must be 2 MB or less`));
       return;
     }
     if (error instanceof multer.MulterError) {
-      next(new AppError(400, "AVATAR_UPLOAD_ERROR", error.message));
+      next(new AppError(400, `${fieldName.toUpperCase()}_UPLOAD_ERROR`, error.message));
       return;
     }
     if (error) {
@@ -42,9 +41,12 @@ export const uploadAvatar = (req, res, next) => {
       return;
     }
     if (!req.file) {
-      next(new AppError(400, "AVATAR_REQUIRED", "Avatar file is required"));
+      next(new AppError(400, `${fieldName.toUpperCase()}_REQUIRED`, `${fieldName === "avatar" ? "Avatar" : "Image"} file is required`));
       return;
     }
     next();
-  });
+    });
+  };
 };
+
+export const uploadAvatar = uploadImage("avatar");

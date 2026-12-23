@@ -37,6 +37,25 @@ export const uploadAvatarBuffer = (buffer) =>
     stream.end(buffer);
   });
 
+export const uploadArtistImageBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "spotify/artists",
+        transformation: [{ width: 600, height: 600, crop: "fill" }],
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
 export const deleteCloudinaryAsset = (publicId) =>
   cloudinary.uploader.destroy(publicId, { resource_type: "image" });
 

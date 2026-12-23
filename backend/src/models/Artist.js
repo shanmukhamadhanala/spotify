@@ -41,10 +41,27 @@ const artistSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    status: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "approved",
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: [300, "Rejection reason cannot exceed 300 characters"],
+    },
+    imagePublicId: {
+      type: String,
+      trim: true,
+      maxlength: [255, "Image public ID cannot exceed 255 characters"],
+      select: false,
+    },
   },
   { timestamps: true },
 );
 
 artistSchema.index({ name: "text" });
+artistSchema.index({ status: 1 });
 
 export const Artist = mongoose.model("Artist", artistSchema);
