@@ -19,6 +19,9 @@ This repository contains the Spotify backend currently under development.
 - Public user profiles and public playlists
 - Avatar multipart upload middleware
 - Cloudinary avatar upload configuration helpers
+- Phase 4 artist applications and admin approval flow
+- Approved/public artist listings and artist content routes
+- Artist owner/admin profile and image management
 - Environment-variable startup guidance
 
 ### Not implemented yet
@@ -101,6 +104,8 @@ The `User` model includes `avatarPublicId` with `select: false`. Password and re
 
 Models use Mongoose timestamps and declared indexes for text, relation, ownership, and popularity queries. Passwords are not hashed by Mongoose hooks. Seed passwords are hashed with `bcryptjs`, and auth registration hashes passwords in the auth service.
 
+The `Artist` model includes `status` (`pending`, `approved`, `rejected`), `rejectionReason`, and `imagePublicId` with `select: false`. Seeded artists remain approved.
+
 ## Authentication
 
 The auth module implements:
@@ -158,6 +163,47 @@ The users module:
 
 Password change and account deletion are limited to 5 requests per 15 minutes per IP.
 
+## Artists
+
+The artists module provides public discovery and an admin approval workflow.
+
+### Public routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/artists` | Approved artists with search/filter/pagination/sorting |
+| `GET` | `/api/artists/:id` | Approved artist public profile |
+| `GET` | `/api/artists/:id/albums` | Approved artist album page |
+| `GET` | `/api/artists/:id/top-tracks` | Published top tracks for an approved artist |
+
+### Authenticated and admin routes
+
+| Method | Path | Access/Purpose |
+|---|---|---|
+| `POST` | `/api/artists/apply` | `user`; submit one artist application |
+| `GET` | `/api/artists/me` | Caller's linked artist in any status |
+| `PATCH` | `/api/artists/:id` | Artist owner or admin |
+| `PUT` | `/api/artists/:id/image` | Artist owner or admin image upload |
+| `DELETE` | `/api/artists/:id/image` | Artist owner or admin image removal |
+| `POST` | `/api/artists` | Admin: create an approved artist |
+| `GET` | `/api/artists/applications` | Admin: list applications |
+| `PATCH` | `/api/artists/:id/approve` | Admin: approve pending application |
+| `PATCH` | `/api/artists/:id/reject` | Admin: reject pending application |
+| `DELETE` | `/api/artists/:id` | Admin: delete artist if there is no album or track |
+
+Artist application behavior includes:
+
+- Only `user` accounts without an artist profile may apply
+- Pending applications are rejected as duplicates
+- Public discovery and public artist GETs include only approved artists
+- `/me` exposes a linked artist regardless of pending, approved, or rejected status
+- Approving sets the linked user's role to `artist` and sets `artistProfile`
+- Rejecting leaves the linked user's role unchanged and stores `rejectionReason`
+
+Artist owner updates can change only name, bio, and genres. Admins may additionally set `isVerified`. Fields such as `followersCount`, `status`, `user`, and `imagePublicId` are not accepted as update controls.
+
+Images use multipart field `image`, memory storage, a 2 MB limit, and JPEG/PNG/WebP validation. Artist images are uploaded to the `spotify/artists` Cloudinary folder with 600x600 crop-fill.
+
 ## API route skeleton
 
 All routes are mounted under `/api`.
@@ -205,9 +251,20 @@ GET /api/albums/:albumId/tracks
 ### Artists
 
 ```text
-GET /api/artists/:artistId
-GET /api/artists/:artistId/tracks
-GET /api/artists/:artistId/albums
+GET    /api/artists
+POST   /api/artists/apply
+GET    /api/artists/me
+GET    /api/artists/applications
+POST   /api/artists
+GET    /api/artists/:id
+GET    /api/artists/:id/albums
+GET    /api/artists/:id/top-tracks
+PATCH  /api/artists/:id
+PUT    /api/artists/:id/image
+DELETE /api/artists/:id/image
+PATCH  /api/artists/:id/approve
+PATCH  /api/artists/:id/reject
+DELETE /api/artists/:id
 ```
 
 ### Playlists
@@ -247,7 +304,7 @@ PATCH /api/admin/users/:userId/roles
 - Async error forwarding
 - Consistent JSON error handling
 - 404 handling
-- Multipart avatar upload handling
+- Multipart avatar and artist-image upload handling
 - Helmet, CORS, request parsing, and API rate limiting
 
 ## Setup
@@ -389,3 +446,40 @@ Database checks found no missing track artist/album references and no empty albu
 - Avatar upload with missing Cloudinary credentials: `503 IMAGE_UPLOAD_NOT_CONFIGURED`
 
 Cloudinary avatar success was not verified when credentials were unavailable.
+
+### Artists
+
+- Public artist list/search: `200`
+- Public artist profile, albums, and top tracks: `200`
+- Invalid/missing public artist ID: `404`
+- Normal-user application: `201`
+- Duplicate pending application: `409`
+- Normal-user applications access: `403`
+- Pending artist `/me`: `200`
+- Admin applications: `200`
+- Admin approval: `200`
+- Approved applicant role became `artist`
+- Rejected application: `200`
+- Rejected applicant role remained `user`
+- Rejected artist public list result: `200` with no items
+- Rejected artist public GET: `404`
+- Rejected artist `/me`: `200`, including `rejectionReason`
+- Artist owner edit: `200`
+- Protected fields sent during owner edit remained unchanged
+- Cross-owner artist edit: `403`
+- Normal-user artist edit: `403`
+- Artist edit without token: `401`
+- Admin edit and `isVerified=true`: `200`
+- Admin create linked to an active normal user: `201`
+- Linked user's role became `artist` and `artistProfile` was set
+- Linking an admin or already-linked user: `409`
+- Delete artist with albums/tracks: `409`
+- Delete fresh linked artist: `200`
+- Fresh deletion reset linked role to `user`
+- Fresh artist ID was removed from `Library.followedArtists`
+- Artist `.txt` upload: `400`
+- Artist over-2-MB upload: `400`
+- Valid artist PNG: `200`
+- Valid users avatar PNG: `200`
+
+Cloudinary was configured during the valid-image retest, and valid PNG uploads succeeded for both artist and user avatar routes.
