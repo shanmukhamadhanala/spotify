@@ -20,6 +20,21 @@ const albumSchema = new Schema(
       trim: true,
       maxlength: [2048, "Cover URL cannot exceed 2048 characters"],
     },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: [1000, "Description cannot exceed 1000 characters"],
+    },
+    isPublished: {
+      type: Boolean,
+      default: true,
+    },
+    coverPublicId: {
+      type: String,
+      trim: true,
+      maxlength: [255, "Cover public ID cannot exceed 255 characters"],
+      select: false,
+    },
     releaseDate: Date,
     genre: {
       type: String,

@@ -102,7 +102,7 @@ export class ArtistsService {
     if (!artist) throw notFound();
     const currentPage = positiveInt(page, 1);
     const currentLimit = positiveInt(limit, 20, 50);
-    const filter = { artist: artist._id };
+    const filter = { artist: artist._id, isPublished: true };
     const [albums, total] = await Promise.all([
       Album.find(filter).sort({ releaseDate: -1, createdAt: -1 })
         .skip((currentPage - 1) * currentLimit).limit(currentLimit),

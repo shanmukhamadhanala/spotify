@@ -1,5 +1,6 @@
 import cloudinaryPackage from "cloudinary";
 import { env } from "./env.js";
+import { AppError } from "../utils/AppError.js";
 
 const cloudinary = cloudinaryPackage.v2;
 
@@ -28,7 +29,7 @@ export const uploadAvatarBuffer = (buffer) =>
       },
       (error, result) => {
         if (error) {
-          reject(error);
+          reject(new AppError(400, "INVALID_IMAGE", "Invalid image file"));
           return;
         }
         resolve(result);
@@ -47,7 +48,32 @@ export const uploadArtistImageBuffer = (buffer) =>
       },
       (error, result) => {
         if (error) {
-          reject(error);
+          reject(new AppError(400, "INVALID_IMAGE", "Invalid image file"));
+          return;
+        }
+        resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
+export const uploadAlbumCoverBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "spotify/albums",
+        transformation: [{ width: 600, height: 600, crop: "fill" }],
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) {
+          reject(
+            new AppError(
+              400,
+              "INVALID_IMAGE",
+              "Invalid image file",
+            ),
+          );
           return;
         }
         resolve(result);
