@@ -22,6 +22,7 @@ This repository contains the Spotify backend currently under development.
 - Phase 4 artist applications and admin approval flow
 - Approved/public artist listings and artist content routes
 - Artist owner/admin profile and image management
+- Phase 5 album drafts, publishing, ownership, and cover management
 - Environment-variable startup guidance
 
 ### Not implemented yet
@@ -53,6 +54,7 @@ spotify/
         ├── middleware/
         │   ├── asyncHandler.js
         │   ├── authenticate.js
+        │   ├── optionalAuthenticate.js
         │   ├── authorize.js
         │   ├── errorHandler.js
         │   ├── notFound.js
@@ -105,6 +107,8 @@ The `User` model includes `avatarPublicId` with `select: false`. Password and re
 Models use Mongoose timestamps and declared indexes for text, relation, ownership, and popularity queries. Passwords are not hashed by Mongoose hooks. Seed passwords are hashed with `bcryptjs`, and auth registration hashes passwords in the auth service.
 
 The `Artist` model includes `status` (`pending`, `approved`, `rejected`), `rejectionReason`, and `imagePublicId` with `select: false`. Seeded artists remain approved.
+
+The `Album` model includes `description`, `isPublished`, and `coverPublicId` with `select: false`. Seeded albums remain published. Albums created through artist/admin APIs start as drafts.
 
 ## Authentication
 
@@ -204,6 +208,45 @@ Artist owner updates can change only name, bio, and genres. Admins may additiona
 
 Images use multipart field `image`, memory storage, a 2 MB limit, and JPEG/PNG/WebP validation. Artist images are uploaded to the `spotify/artists` Cloudinary folder with 600x600 crop-fill.
 
+## Albums
+
+Albums support public discovery plus owner/admin draft management.
+
+### Public routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/albums` | Published albums from approved artists |
+| `GET` | `/api/albums/:id` | Public album if published; draft owner/admin access where permitted |
+
+Optional Bearer authentication is used for album GETs so owners and admins can view restricted drafts while anonymous requests remain anonymous.
+
+### Authenticated routes
+
+| Method | Path | Access/Purpose |
+|---|---|---|
+| `GET` | `/api/albums/mine` | Approved artist's albums, including drafts |
+| `POST` | `/api/albums` | Artist or admin; creates draft |
+| `PATCH` | `/api/albums/:id` | Owner artist or admin |
+| `PATCH` | `/api/albums/:id/publish` | Owner artist or admin |
+| `PATCH` | `/api/albums/:id/unpublish` | Owner artist or admin |
+| `PUT` | `/api/albums/:id/cover` | Owner artist or admin album-cover upload |
+| `DELETE` | `/api/albums/:id/cover` | Owner artist or admin album-cover removal |
+| `DELETE` | `/api/albums/:id` | Owner artist or admin; blocked if tracks exist |
+
+Album behavior includes:
+
+- Public lists include only `isPublished=true` albums whose artist status is approved
+- Artists create albums under their own approved `artistProfile`; body `artistId` is ignored
+- Admin creates require an approved `artistId`
+- Creation always ignores publication, track, URL, and public-ID fields and creates a draft
+- Publishing requires at least one track and an approved artist
+- Owner management requires the actor to be an admin or an artist linked to the album's approved artist
+- Drafts and non-approved-artist albums are hidden publicly
+- Album cover uploads use field `cover`, memory storage, and a 2 MB JPEG/PNG/WebP limit
+- Covers are uploaded to `spotify/albums` with 600x600 crop-fill
+- Cloudinary invalid-image failures use `400 INVALID_IMAGE`; missing configuration uses `503 IMAGE_UPLOAD_NOT_CONFIGURED`
+
 ## API route skeleton
 
 All routes are mounted under `/api`.
@@ -243,9 +286,16 @@ DELETE /api/tracks/:trackId
 ### Albums
 
 ```text
-GET /api/albums
-GET /api/albums/:albumId
-GET /api/albums/:albumId/tracks
+GET    /api/albums
+GET    /api/albums/mine
+POST   /api/albums
+GET    /api/albums/:id
+PATCH  /api/albums/:id
+PATCH  /api/albums/:id/publish
+PATCH  /api/albums/:id/unpublish
+PUT    /api/albums/:id/cover
+DELETE /api/albums/:id/cover
+DELETE /api/albums/:id
 ```
 
 ### Artists
@@ -304,7 +354,8 @@ PATCH /api/admin/users/:userId/roles
 - Async error forwarding
 - Consistent JSON error handling
 - 404 handling
-- Multipart avatar and artist-image upload handling
+- Optional Bearer authentication for public album/other optional-user routes
+- Multipart avatar, artist-image, and album-cover upload handling
 - Helmet, CORS, request parsing, and API rate limiting
 
 ## Setup
@@ -483,3 +534,32 @@ Cloudinary avatar success was not verified when credentials were unavailable.
 - Valid users avatar PNG: `200`
 
 Cloudinary was configured during the valid-image retest, and valid PNG uploads succeeded for both artist and user avatar routes.
+
+### Albums
+
+- Public pagination, search, artist filter, type filter, newest/oldest/title sorts: `200`
+- Seeded album GET with populated artist and tracks: `200`
+- `coverPublicId` was absent
+- Artist body-whitelist test: `201`; other artist ID, publication, tracks, cover URL, and public ID were ignored
+- Created album was a draft with no tracks or cover
+- Cross-artist update/publish/unpublish/delete: `403`
+- Cross-artist draft GET: `404`
+- Normal-user update: `403`
+- Write without token: `401`
+- Admin create valid approved artist: `201`
+- Admin create missing/non-approved/non-existent artist: `400` or `404`
+- Admin edit/delete/draft GET: `200`
+- Admin GET `/mine`: `403`
+- Seeded publish/unpublish cycle: `200`
+- Unpublished album disappeared from public list, anonymous GET, and artist album page
+- Album cover `.txt`: `400`
+- Album cover over 2 MB: `400`
+- Corrupt PNG: `400 INVALID_IMAGE`
+- Valid 1x1 PNG: `200` with `coverUrl`
+- Album cover remove: `200`
+- Valid avatar and artist-image PNG routes: `200`
+- Delete album with tracks: `409`
+- Fresh empty album delete: `200`
+- Fresh album ID was removed from `Library.savedAlbums`
+- Artist albums never returned drafts
+- Cloudinary was configured during valid-image tests
