@@ -23,6 +23,7 @@ This repository contains the Spotify backend currently under development.
 - Approved/public artist listings and artist content routes
 - Artist owner/admin profile and image management
 - Phase 5 album drafts, publishing, ownership, and cover management
+- Phase 6 track drafts, Cloudinary audio/covers, publishing, visibility, moves, play counting, and cleanup
 - Environment-variable startup guidance
 
 ### Not implemented yet
@@ -87,7 +88,7 @@ spotify/
             └── admin/
 ```
 
-`backend/.env` is ignored by Git. It is the normal local environment file used when running from `backend/`.
+`backend/.env` is ignored by Git. It is the normal local environment file used when running from `backend/`. `backend/test-audio.mp3` is also ignored and is intended only as local test media.
 
 ## Database models
 
@@ -109,6 +110,8 @@ Models use Mongoose timestamps and declared indexes for text, relation, ownershi
 The `Artist` model includes `status` (`pending`, `approved`, `rejected`), `rejectionReason`, and `imagePublicId` with `select: false`. Seeded artists remain approved.
 
 The `Album` model includes `description`, `isPublished`, and `coverPublicId` with `select: false`. Seeded albums remain published. Albums created through artist/admin APIs start as drafts.
+
+The `Track` model includes `trackNumber`, `coverPublicId`, and `audioPublicId` with `select: false`. Audio public IDs are excluded from normal track responses.
 
 ## Authentication
 
@@ -247,6 +250,42 @@ Album behavior includes:
 - Covers are uploaded to `spotify/albums` with 600x600 crop-fill
 - Cloudinary invalid-image failures use `400 INVALID_IMAGE`; missing configuration uses `503 IMAGE_UPLOAD_NOT_CONFIGURED`
 
+## Tracks
+
+Tracks support public playback/discovery and owner/admin draft management.
+
+### Public routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/tracks` | Public tracks with search/filter/pagination/sorting |
+| `GET` | `/api/tracks/:id` | Public track; optional auth allows an owner/admin to view restricted drafts |
+| `POST` | `/api/tracks/:id/play` | Record one play for a public track |
+
+### Authenticated routes
+
+| Method | Path | Access/Purpose |
+|---|---|---|
+| `GET` | `/api/tracks/mine` | Approved artist's tracks, including drafts |
+| `POST` | `/api/tracks` | Artist or admin track upload |
+| `PATCH` | `/api/tracks/:id` | Owner artist or admin metadata/album move |
+| `PATCH` | `/api/tracks/:id/publish` | Owner artist or admin publish |
+| `PATCH` | `/api/tracks/:id/unpublish` | Owner artist or admin unpublish |
+| `PUT` | `/api/tracks/:id/audio` | Owner artist or admin audio replacement |
+| `PUT` | `/api/tracks/:id/cover` | Owner artist or admin cover upload |
+| `DELETE` | `/api/tracks/:id/cover` | Owner artist or admin cover removal |
+| `DELETE` | `/api/tracks/:id` | Owner artist or admin deletion |
+
+Track visibility requires:
+
+- Track `isPublished=true`
+- Approved artist status
+- No album, or a published album
+
+Audio uses multipart field `audio`, memory storage, and a 15 MB limit. Supported MIME types include MPEG MP3, WAV, MP4/M4A, AAC, OGG, and FLAC. Duration is taken from the Cloudinary upload result, while track covers use field `cover`, JPEG/PNG/WebP validation, and a 2 MB limit.
+
+Track deletion removes album references, Library liked/recently-played references, and Playlist track references. Cloudinary media cleanup is best effort for deletes and replacements.
+
 ## API route skeleton
 
 All routes are mounted under `/api`.
@@ -277,10 +316,17 @@ GET    /api/users/:id
 
 ```text
 GET    /api/tracks
-GET    /api/tracks/:trackId
+GET    /api/tracks/mine
 POST   /api/tracks
-PATCH  /api/tracks/:trackId
-DELETE /api/tracks/:trackId
+GET    /api/tracks/:id
+POST   /api/tracks/:id/play
+PATCH  /api/tracks/:id
+PATCH  /api/tracks/:id/publish
+PATCH  /api/tracks/:id/unpublish
+PUT    /api/tracks/:id/audio
+PUT    /api/tracks/:id/cover
+DELETE /api/tracks/:id/cover
+DELETE /api/tracks/:id
 ```
 
 ### Albums
@@ -355,7 +401,7 @@ PATCH /api/admin/users/:userId/roles
 - Consistent JSON error handling
 - 404 handling
 - Optional Bearer authentication for public album/other optional-user routes
-- Multipart avatar, artist-image, and album-cover upload handling
+- Multipart avatar, artist-image, album-cover, track-cover, and track-audio upload handling
 - Helmet, CORS, request parsing, and API rate limiting
 
 ## Setup
@@ -563,3 +609,26 @@ Cloudinary was configured during the valid-image retest, and valid PNG uploads s
 - Fresh album ID was removed from `Library.savedAlbums`
 - Artist albums never returned drafts
 - Cloudinary was configured during valid-image tests
+
+### Tracks
+
+- Public track list and detail smoke tests: `200`
+- Real `backend/test-audio.mp3` upload with `audio/mpeg`: `201`
+- Cloudinary duration for the real MP3: 18 seconds
+- Draft tracks were created with `isPublished=false`
+- Draft/public visibility and owner `/mine` checks passed
+- Track public/artist/album visibility follows published track, approved artist, and published album rules
+- Seeded-track publish/unpublish cycle: `200`
+- Hidden tracks were absent from public list/detail/top tracks/album public tracks
+- Public play counter increments by exactly 1; five rapid calls incremented by exactly 5
+- Invalid track ObjectId filters now return `400`
+- Text search for the seeded title `Night` returned the expected track
+- Cover `.txt`/over-2-MB/corrupt-PNG: `400`
+- Valid track cover PNG: `200`
+- Track cover removal: `200`
+- Track moves and detach: move `200`, detach `200`
+- Move to another artist's album: `400`
+- Replace audio: `200`; URL changed and old asset lookup failed
+- Strict delete cleanup: delete `200`; before counts were liked/recently-played/playlist `4/4/1`, after `0/0/0`
+- Rollback save-stub simulation could not be performed safely across the separate running server process
+- Cloudinary test folders were cleaned using the Admin API; final counts were `0`
