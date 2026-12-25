@@ -85,4 +85,35 @@ export const uploadAlbumCoverBuffer = (buffer) =>
 export const deleteCloudinaryAsset = (publicId) =>
   cloudinary.uploader.destroy(publicId, { resource_type: "image" });
 
+export const deleteAudioAsset = (publicId) =>
+  cloudinary.uploader.destroy(publicId, { resource_type: "video" });
+
+export const uploadTrackAudioBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "spotify/tracks", resource_type: "video" },
+      (error, result) => {
+        if (error) reject(new AppError(400, "INVALID_AUDIO_FILE", "Invalid audio file"));
+        else resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
+export const uploadTrackCoverBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "spotify/tracks/covers",
+        transformation: [{ width: 600, height: 600, crop: "fill" }],
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) reject(new AppError(400, "INVALID_IMAGE", "Invalid image file"));
+        else resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
 export { cloudinary };

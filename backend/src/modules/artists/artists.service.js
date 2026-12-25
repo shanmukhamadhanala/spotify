@@ -128,8 +128,18 @@ export class ArtistsService {
     if (!validId(id)) throw notFound();
     const artist = await Artist.findOne({ _id: id, status: "approved" });
     if (!artist) throw notFound();
+    const publishedAlbums = await Album.find({ isPublished: true }).select("_id");
+    const publishedAlbumIds = publishedAlbums.map((album) => album._id);
     const trackLimit = positiveInt(limit, 10, 50);
-    const tracks = await Track.find({ artist: artist._id, isPublished: true })
+    const tracks = await Track.find({
+      artist: artist._id,
+      isPublished: true,
+      $or: [
+        { album: { $exists: false } },
+        { album: null },
+        { album: { $in: publishedAlbumIds } },
+      ],
+    })
       .sort({ playCount: -1 }).limit(trackLimit).populate("album", "title coverUrl");
     return tracks;
   }

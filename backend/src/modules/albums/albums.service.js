@@ -138,9 +138,11 @@ export class AlbumsService {
     await album.populate("artist", "name imageUrl isVerified");
     const trackIds = album.tracks ?? [];
     const tracks = await Track.find({ _id: { $in: trackIds }, ...(ownerAllowed || actor?.role === "admin" ? {} : { isPublished: true }) })
-      .populate("artist", "name");
+      .populate("artist", "name status");
     const byId = new Map(tracks.map((track) => [track._id.toString(), track]));
-    const orderedTracks = trackIds.map((trackId) => byId.get(trackId.toString())).filter(Boolean).map((track) => ({
+    const orderedTracks = trackIds.map((trackId) => byId.get(trackId.toString())).filter((track) =>
+      track && (ownerAllowed || actor?.role === "admin" || track.artist?.status === "approved"),
+    ).map((track) => ({
       id: track._id, title: track.title, durationSec: track.durationSec, audioUrl: track.audioUrl,
       playCount: track.playCount, genres: track.genres, artist: track.artist?.name ? { name: track.artist.name } : null,
     }));

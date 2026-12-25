@@ -34,11 +34,22 @@ const trackSchema = new Schema(
       type: String,
       trim: true,
       maxlength: [255, "Audio public ID cannot exceed 255 characters"],
+      select: false,
     },
     coverUrl: {
       type: String,
       trim: true,
       maxlength: [2048, "Cover URL cannot exceed 2048 characters"],
+    },
+    coverPublicId: {
+      type: String,
+      trim: true,
+      maxlength: [255, "Cover public ID cannot exceed 255 characters"],
+      select: false,
+    },
+    trackNumber: {
+      type: Number,
+      min: [1, "Track number must be at least 1"],
     },
     genres: [
       {
