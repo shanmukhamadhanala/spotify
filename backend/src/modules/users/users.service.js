@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { isCloudinaryConfigured, uploadAvatarBuffer, deleteCloudinaryAsset } from "../../config/cloudinary.js";
 import { User } from "../../models/User.js";
 import { Playlist } from "../../models/Playlist.js";
+import { Track } from "../../models/Track.js";
+import { getPublicTrackFilter } from "../tracks/tracks.service.js";
 import { AppError } from "../../utils/AppError.js";
 
 const safeUser = (user) => {
@@ -130,6 +132,10 @@ export class UsersService {
       isPublic: true,
     }).select("_id name coverUrl tracks");
 
+    const publicTrackFilter = await getPublicTrackFilter();
+    const publicTrackIds = await Track.find(publicTrackFilter).distinct("_id");
+    const publicTrackIdSet = new Set(publicTrackIds.map((id) => id.toString()));
+
     return {
       id: user._id,
       name: user.name,
@@ -141,7 +147,9 @@ export class UsersService {
         id: playlist._id,
         name: playlist.name,
         coverUrl: playlist.coverUrl,
-        trackCount: playlist.tracks?.length ?? 0,
+        trackCount: (playlist.tracks ?? []).filter((entry) =>
+          publicTrackIdSet.has((entry.track ?? entry).toString()),
+        ).length,
       })),
     };
   }

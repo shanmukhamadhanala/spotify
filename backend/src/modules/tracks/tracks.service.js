@@ -41,6 +41,18 @@ const parseGenres = (genres) => {
     .filter((value) => value.length <= 30);
 };
 
+export const getPublicTrackFilter = async () => {
+  const artists = await Artist.find({ status: "approved" }).select("_id");
+  const artistIds = artists.map((artist) => artist._id);
+  const publishedAlbums = await Album.find({ isPublished: true }).select("_id");
+  const albumIds = publishedAlbums.map((album) => album._id);
+  return {
+    isPublished: true,
+    artist: { $in: artistIds },
+    $or: [{ album: { $exists: false } }, { album: null }, { album: { $in: albumIds } }],
+  };
+};
+
 export class TracksService {
   async canManage(actor, track) {
     if (actor.role === "admin") return true;
@@ -56,15 +68,7 @@ export class TracksService {
     if (!(await this.canManage(actor, track))) throw new AppError(403, "FORBIDDEN", "You cannot manage this track");
   }
   async publicTrackFilter() {
-    const artists = await Artist.find({ status: "approved" }).select("_id");
-    const artistIds = artists.map((artist) => artist._id);
-    const publishedAlbums = await Album.find({ isPublished: true }).select("_id");
-    const albumIds = publishedAlbums.map((album) => album._id);
-    return {
-      isPublished: true,
-      artist: { $in: artistIds },
-      $or: [{ album: { $exists: false } }, { album: null }, { album: { $in: albumIds } }],
-    };
+    return getPublicTrackFilter();
   }
 
   async createTrack(actor, file, body) {

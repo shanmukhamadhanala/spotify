@@ -40,6 +40,12 @@ const playlistSchema = new Schema(
       trim: true,
       maxlength: [2048, "Cover URL cannot exceed 2048 characters"],
     },
+    coverPublicId: {
+      type: String,
+      trim: true,
+      maxlength: [255, "Cover public ID cannot exceed 255 characters"],
+      select: false,
+    },
     isPublic: {
       type: Boolean,
       default: true,
@@ -53,5 +59,6 @@ const playlistSchema = new Schema(
 );
 
 playlistSchema.index({ owner: 1 });
+playlistSchema.index({ name: "text" });
 
 export const Playlist = mongoose.model("Playlist", playlistSchema);

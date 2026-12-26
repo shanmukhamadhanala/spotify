@@ -116,4 +116,20 @@ export const uploadTrackCoverBuffer = (buffer) =>
     stream.end(buffer);
   });
 
+export const uploadPlaylistCoverBuffer = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "spotify/playlists",
+        transformation: [{ width: 600, height: 600, crop: "fill" }],
+        resource_type: "image",
+      },
+      (error, result) => {
+        if (error) reject(new AppError(400, "INVALID_IMAGE", "Invalid image file"));
+        else resolve(result);
+      },
+    );
+    stream.end(buffer);
+  });
+
 export { cloudinary };
