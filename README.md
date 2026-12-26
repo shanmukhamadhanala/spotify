@@ -24,6 +24,7 @@ This repository contains the Spotify backend currently under development.
 - Artist owner/admin profile and image management
 - Phase 5 album drafts, publishing, ownership, and cover management
 - Phase 6 track drafts, Cloudinary audio/covers, publishing, visibility, moves, play counting, and cleanup
+- Phase 7 playlist CRUD, privacy, track visibility, reorder, covers, ownership, limits, and cleanup
 - Environment-variable startup guidance
 
 ### Not implemented yet
@@ -112,6 +113,8 @@ The `Artist` model includes `status` (`pending`, `approved`, `rejected`), `rejec
 The `Album` model includes `description`, `isPublished`, and `coverPublicId` with `select: false`. Seeded albums remain published. Albums created through artist/admin APIs start as drafts.
 
 The `Track` model includes `trackNumber`, `coverPublicId`, and `audioPublicId` with `select: false`. Audio public IDs are excluded from normal track responses.
+
+The `Playlist` model includes `coverPublicId` with `select: false` and a text index on `name`. It stores ordered track entries and prevents duplicate track entries through the add operation.
 
 ## Authentication
 
@@ -286,6 +289,45 @@ Audio uses multipart field `audio`, memory storage, and a 15 MB limit. Supported
 
 Track deletion removes album references, Library liked/recently-played references, and Playlist track references. Cloudinary media cleanup is best effort for deletes and replacements.
 
+## Playlists
+
+Any authenticated user can create playlists. A playlist has an owner, publication state, description, cover, and stored track entries.
+
+### Public routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/playlists` | Public playlists with active owners |
+| `GET` | `/api/playlists/:id` | Viewable public/private playlist details |
+
+### Authenticated routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/playlists/mine` | The actor's public and private playlists |
+| `POST` | `/api/playlists` | Create a playlist |
+| `PATCH` | `/api/playlists/:id` | Owner update |
+| `DELETE` | `/api/playlists/:id` | Owner or admin delete |
+| `POST` | `/api/playlists/:id/tracks` | Owner add public track |
+| `DELETE` | `/api/playlists/:id/tracks/:trackId` | Owner remove track |
+| `PUT` | `/api/playlists/:id/tracks/order` | Owner reorder visible tracks |
+| `PUT` | `/api/playlists/:id/cover` | Owner cover upload |
+| `DELETE` | `/api/playlists/:id/cover` | Owner cover removal |
+
+Visibility and ownership rules:
+
+- Public playlists require `isPublic=true` and an active owner
+- Owners and admins can view private playlists; non-owner users and anonymous requests receive `404`
+- Admins may delete playlists but cannot edit, add, reorder, or upload covers for another user's playlist
+- Playlist writes are owner-only
+- Public track filtering is reused for playlist responses
+- Draft, non-approved-artist, and unpublished-album tracks remain stored but hidden from non-admin playlist responses
+- Playlist entries cannot contain duplicate tracks
+
+Playlist details include track count, duration, stored-order tracks, owner summary, and timestamps. Without an explicit cover, the response can fall back to the first visible track cover.
+
+Playlist covers use multipart field `cover`, memory storage, a 2 MB JPEG/PNG/WebP limit, and `spotify/playlists` Cloudinary storage with 600x600 crop-fill.
+
 ## API route skeleton
 
 All routes are mounted under `/api`.
@@ -342,6 +384,22 @@ PATCH  /api/albums/:id/unpublish
 PUT    /api/albums/:id/cover
 DELETE /api/albums/:id/cover
 DELETE /api/albums/:id
+```
+
+### Playlists
+
+```text
+GET    /api/playlists
+GET    /api/playlists/mine
+POST   /api/playlists
+GET    /api/playlists/:id
+PATCH  /api/playlists/:id
+DELETE /api/playlists/:id
+POST   /api/playlists/:id/tracks
+DELETE /api/playlists/:id/tracks/:trackId
+PUT    /api/playlists/:id/tracks/order
+PUT    /api/playlists/:id/cover
+DELETE /api/playlists/:id/cover
 ```
 
 ### Artists
@@ -402,6 +460,7 @@ PATCH /api/admin/users/:userId/roles
 - 404 handling
 - Optional Bearer authentication for public album/other optional-user routes
 - Multipart avatar, artist-image, album-cover, track-cover, and track-audio upload handling
+- Multipart playlist-cover upload handling
 - Helmet, CORS, request parsing, and API rate limiting
 
 ## Setup
@@ -609,6 +668,24 @@ Cloudinary was configured during the valid-image retest, and valid PNG uploads s
 - Fresh album ID was removed from `Library.savedAlbums`
 - Artist albums never returned drafts
 - Cloudinary was configured during valid-image tests
+
+### Playlists
+
+- Create whitelist and duplicate-track tests: passed
+- Private owner/second-user/admin visibility: passed
+- Public, private, and inactive-owner public visibility: passed
+- Parallel duplicate add produced exactly one `200` and one stored entry
+- Missing-track add/remove now uses `404 TRACK_NOT_FOUND`
+- Valid reorder and addedAt preservation: passed
+- Missing, extra, duplicate, and invalid reorder inputs: passed or route-validation handling
+- Hidden tracks are filtered for owner/anonymous playlist responses and remain visible to admin
+- Playlist cover `.txt`, over-2-MB, corrupt-PNG, valid-PNG, replacement, removal, and fallback behavior: executed
+- Unauthorized playlist cover upload did not change Cloudinary `spotify/playlists` count
+- Directly seeded 500-entry playlist: 501st add returned `409 PLAYLIST_TRACK_LIMIT`
+- Owner delete and admin delete playlist: passed
+- Track deletion removes the track from an existing playlist
+- Public user profiles list public playlists and visible track counts
+- Playlist Cloudinary test assets were cleaned; final folder counts were zero
 
 ### Tracks
 
